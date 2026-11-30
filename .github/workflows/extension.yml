@@ -1,0 +1,18 @@
+# Claude Desktop extension: a v* tag publishes fbarchive-cli.mcpb on its GitHub release.
+name: extension
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    permissions:
+      contents: write
+    uses: ClementWalter/mcp-bridge/.github/workflows/extension.yml@7023869164f1e3c1bbd5811a4a66bdab82f9f58e
+    with:
+      launcher: bin/fbarchive
+      bridge-ref: 7023869164f1e3c1bbd5811a4a66bdab82f9f58e

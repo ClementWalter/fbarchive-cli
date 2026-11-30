@@ -8,8 +8,8 @@ description:
   `fbarchive search <text>` (accent-insensitive, filters --with/--from/--since/
   --until/--kind), `fbarchive threads` lists conversations, `fbarchive thread
   <id> --around <item>` reads a conversation around a hit, `fbarchive people`
-  finds people, `fbarchive import <folder>` indexes a new export, and
-  `fbarchive serve --open` opens the Facebook-like web viewer. Every read supports
+  finds people, `fbarchive import` indexes the export (found in Google Drive for
+  Desktop or Downloads), and `fbarchive open` opens the Facebook-like web viewer. Every read supports
   --json. Use when the user asks what they or someone said on Facebook or
   Messenger, wants to find an old post or message, or asks when something
   happened with a Facebook contact."
@@ -22,7 +22,7 @@ the JSON export from Facebook's "Download your information", indexed into SQLite
 with FTS5. Nothing calls Facebook: all queries run against the local index.
 
 This skill lives at the root of the CLI repo (`~/Documents/fbarchive-cli`,
-private GitHub repo `ClementWalter/fbarchive-cli`).
+public GitHub repo `ClementWalter/fbarchive-cli`).
 
 ## How to invoke
 
@@ -65,9 +65,11 @@ fbarchive threads --with Marie --json
 fbarchive thread fb:mariedupont_1234 --around 48213 -n 20
 fbarchive people marie
 fbarchive stats                                # counts, date range, sources
-fbarchive serve --open                         # web UI at http://127.0.0.1:8765
+fbarchive open                                 # web UI in the background, prints its URL
+fbarchive serve --open                         # same, in the foreground (terminal)
 
 # Write (local index only)
+fbarchive import                               # exports found in Google Drive / Downloads
 fbarchive import ~/Drive/meta-2026-Sep-09      # export root or folder of facebook-* exports
 ```
 
@@ -119,11 +121,19 @@ People ranked by number of messages written, with their thread counts.
 Counts per kind, date range, the owner's name, and the sources that were
 imported.
 
-#### `fbarchive import PATH...`
+#### `fbarchive import [PATH...] [--json]`
 
 Indexes one export root, or a folder containing several `facebook-*` exports.
-Re-running is safe because content already indexed is skipped. It takes about
-5s for about 200k items.
+Without PATH it reads `$FBARCHIVE_EXPORT` (the extension's setting), else every
+export under Google Drive for Desktop (`~/Library/CloudStorage/GoogleDrive-*/*/`
+`meta-*` folders holding a `facebook-*` export, or `facebook-*` folders) and
+`~/Downloads`. Re-running is safe because content already indexed is skipped.
+It takes about 10s for about 213k items read from the Drive mirror.
+
+#### `fbarchive open [--port 8765] [--no-browser]`
+
+Starts the web viewer detached (or reuses the one on PORT), opens it in the
+browser and prints its URL. Log: `~/.cache/fbarchive-cli/viewer.log`.
 
 #### `fbarchive serve [--port 8765] [--open]`
 
@@ -154,7 +164,10 @@ fbarchive thread fb:mariedupont_1234 --around 48213 -n 20
   every person whose name contains the substring.
 - **Media** paths point into the raw export (on Google Drive). The web UI
   serves them; `--json` includes media ids but not file paths.
-- `serve` blocks until Ctrl+C; start it in the background from an agent.
-- `import` of about 215k items takes about 5s; queries take 10-20ms.
+- `serve` blocks until Ctrl+C; from an agent use `open` instead.
+- `import` of about 213k items takes about 10s from the Google Drive mirror;
+  queries take 10-20ms. With Drive set to stream files, the first import is
+  slower because each JSON file downloads as it is read.
+- No index yet: every read fails with a line naming `fbarchive import`.
 - **Privacy:** this is the user's private message history. Quote only what the
   user asked for, and never send it anywhere.

@@ -2,7 +2,10 @@
 
 import logging
 import os
+import subprocess
 import sys
+import time
+import urllib.request
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +15,7 @@ import orjson
 
 from fbarchive import search as s
 from fbarchive.db import connect, default_db_path
+from fbarchive.discover import discover
 from fbarchive.importers import facebook
 from fbarchive.indexer import Indexer
 
@@ -65,33 +69,58 @@ def main(ctx: click.Context, db_path: Path, verbose: bool) -> None:
     epilog=(
         "\b\n"
         "Examples:\n"
-        "  fbarchive import ~/Drive/meta-2026-Sep-09\n"
+        "  fbarchive import\n"
+        "  fbarchive import ~/Drive/meta-2026-Sep-09 --json\n"
         "  fbarchive import ~/Drive/facebook-someone-2026-09-09"
     ),
 )
-@click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
+@click.argument("paths", nargs=-1, type=click.Path(exists=True, path_type=Path))
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable summary.")
 @click.pass_obj
-def import_(db_path: Path, paths: tuple[Path, ...]) -> None:
+def import_(db_path: Path, paths: tuple[Path, ...], as_json: bool) -> None:
     """Index one or more exports. Safe to re-run: already-known items are skipped.
 
     Each PATH is an export root or a folder holding several `facebook-*` exports.
+    Without PATH: the folder in $FBARCHIVE_EXPORT, else every export found in
+    Google Drive for Desktop (~/Library/CloudStorage/GoogleDrive-*) and ~/Downloads.
     """
+    sources = list(paths) or discover()
     conn = connect(db_path)
     ix = Indexer(conn)
-    for path in paths:
+    rows = []
+    for path in sources:
         for root in facebook.find_exports(path.resolve()):
+            log.info("importing %s", root)
             st = ix.ingest(facebook.PLATFORM, root, facebook.iter_export(root))
-            log.info(
-                "%s: %d items (%d new), %d threads, %d new media in %.1fs",
-                root.name,
-                st.items_seen,
-                st.items_new,
-                st.threads,
-                st.media_new,
-                st.seconds,
+            rows.append(
+                {
+                    "export": str(root),
+                    "items": st.items_seen,
+                    "new_items": st.items_new,
+                    "threads": st.threads,
+                    "new_media": st.media_new,
+                    "seconds": round(st.seconds, 1),
+                }
             )
     ix.finalize()
-    log.info("index ready at %s", db_path)
+    if as_json:
+        click.echo(orjson.dumps({"db": str(db_path), "exports": rows}).decode())
+        return
+    for r in rows:
+        click.echo(
+            f"{r['export']}: {r['items']} items ({r['new_items']} new), {r['threads']} threads, "
+            f"{r['new_media']} new media in {r['seconds']}s"
+        )
+    click.echo(f"index ready at {db_path}")
+
+
+def _read_db(db_path: Path):
+    """Read-only connection; a missing index is an error naming the import step."""
+    if not db_path.exists():
+        raise click.ClickException(
+            f"no index at {db_path}; import your Facebook export first (`fbarchive import`)"
+        )
+    return connect(db_path, readonly=True)
 
 
 def _filters(conn, q, kind, author, with_, thread, since, until) -> s.Filters:
@@ -140,7 +169,7 @@ def search_cmd(db_path, query, kind, author, with_, thread, since, until, sort, 
 
     FTS5 syntax is passed through when used: "exact phrase", a OR b, NEAR(a b), foo*.
     """
-    conn = connect(db_path, readonly=True)
+    conn = _read_db(db_path)
     f = _filters(conn, query, kind, author, with_, thread, since, until)
     res = s.search(conn, f, limit=limit, sort=sort)
     if as_json:
@@ -176,7 +205,7 @@ def search_cmd(db_path, query, kind, author, with_, thread, since, until, sort, 
 @click.pass_obj
 def thread_cmd(db_path, thread_id, around, n, as_json):
     """Print a conversation, the latest messages or around one item."""
-    conn = connect(db_path, readonly=True)
+    conn = _read_db(db_path)
     msgs = s.thread_window(conn, thread_id, around=around, n=n)
     if as_json:
         click.echo(orjson.dumps(msgs).decode())
@@ -203,7 +232,7 @@ def thread_cmd(db_path, thread_id, around, n, as_json):
 @click.pass_obj
 def threads_cmd(db_path, query, with_, limit, as_json):
     """List conversations by recent activity (filter by title and/or participant)."""
-    conn = connect(db_path, readonly=True)
+    conn = _read_db(db_path)
     with_id = None
     if with_:
         found = s.resolve_people(conn, with_)
@@ -231,7 +260,7 @@ def threads_cmd(db_path, query, with_, limit, as_json):
 @click.pass_obj
 def people_cmd(db_path, query, limit, as_json):
     """List people by activity (optionally filtered by name)."""
-    conn = connect(db_path, readonly=True)
+    conn = _read_db(db_path)
     rows = s.list_people(conn, q=query, limit=limit)
     if as_json:
         click.echo(orjson.dumps(rows).decode())
@@ -244,7 +273,7 @@ def people_cmd(db_path, query, limit, as_json):
 @click.pass_obj
 def stats_cmd(db_path):
     """Summary of what's indexed."""
-    click.echo(orjson.dumps(s.stats(connect(db_path, readonly=True)), option=orjson.OPT_INDENT_2))
+    click.echo(orjson.dumps(s.stats(_read_db(db_path)), option=orjson.OPT_INDENT_2))
 
 
 @main.command(
@@ -261,10 +290,65 @@ def serve_cmd(db_path, host, port, open_browser):
 
     from fbarchive.server import create_app
 
-    if not db_path.exists():
-        raise click.ClickException(f"no index at {db_path}; run `fbarchive import` first")
+    _read_db(db_path).close()
     thumbs = Path(os.environ.get("FBARCHIVE_THUMBS", db_path.parent / "thumbs"))
     app = create_app(db_path, thumbs)
     if open_browser:
         webbrowser.open(f"http://{host}:{port}/")
     uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
+def _viewer_up(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}api/stats", timeout=1) as resp:
+            return resp.status == 200
+    except OSError:
+        return False
+
+
+@main.command(
+    "open",
+    epilog=("\b\nExamples:\n  fbarchive open\n  fbarchive open --no-browser --port 8800"),
+)
+@click.option("--port", default=8765, show_default=True)
+@click.option("--browser/--no-browser", default=True, help="Open the viewer in the browser.")
+@click.pass_obj
+def open_cmd(db_path, port, browser):
+    """Start the web viewer in the background and print its URL; no terminal needed.
+
+    Reuses a viewer already running on PORT. It stays up until you log out; its
+    log is in ~/.cache/fbarchive-cli/viewer.log.
+    """
+    _read_db(db_path).close()
+    url = f"http://127.0.0.1:{port}/"
+    if not _viewer_up(url):
+        log_path = Path.home() / ".cache" / "fbarchive-cli" / "viewer.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        # The package root goes on PYTHONPATH so the child imports this same checkout.
+        pkg_root = str(Path(__file__).resolve().parent.parent)
+        paths = [pkg_root, os.environ.get("PYTHONPATH", "")]
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in paths if p)}
+        with log_path.open("ab") as out:
+            # Detached so the viewer outlives this command, which an MCP client waits on.
+            subprocess.Popen(
+                [sys.executable, "-m", "fbarchive.cli", "--db", str(db_path)]
+                + ["serve", "--port", str(port)],
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=out,
+                env=env,
+                start_new_session=True,
+            )
+        for _ in range(100):
+            if _viewer_up(url):
+                break
+            time.sleep(0.1)
+        else:
+            raise click.ClickException(f"the viewer did not start; see {log_path}")
+    if browser:
+        webbrowser.open(url)
+    click.echo(url)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,26 @@
+{
+  "display_name": "Facebook Archive",
+  "description": "Search your whole Facebook history from Claude: Messenger since your first message, posts, comments, events, friends and photos, offline.",
+  "long_description": "Indexes the copy of your data that Facebook lets you download, on your Mac, and lets Claude search it in milliseconds: what you said with someone about a topic, an old post, when you last talked to a friend, who was at an event. Nothing is sent to Facebook or anywhere else. It can also open a Facebook-like viewer of your archive in your browser.\n\nSetup:\n1. On Facebook: Settings → Accounts Center → Your information and permissions → Download your information. Choose All available information, JSON format, and Google Drive as the destination. Facebook prepares it in a few hours to a few days.\n2. Install Google Drive for Desktop (https://www.google.com/drive/download/) and sign in with the same Google account. The export appears in My Drive as a meta-… folder.\n3. In Claude, ask: \"import my Facebook archive\", then for example \"what did Marie and I say about the flat in Lyon?\" or \"open my Facebook archive\".\n\nIf your export is somewhere else (an unzipped download, another folder), choose it in this extension's settings. Ask Claude to import again after a new export: already-known messages are skipped.",
+  "platforms": ["darwin"],
+  "env": {
+    "FBARCHIVE_EXPORT": "${user_config.export_dir}"
+  },
+  "user_config": {
+    "export_dir": {
+      "type": "directory",
+      "title": "Facebook export folder",
+      "description": "Only if the export is not in Google Drive for Desktop or Downloads: the meta-… or facebook-… folder.",
+      "default": "",
+      "required": false
+    }
+  },
+  "site": {
+    "group": "messages",
+    "rank": 60,
+    "needs": [
+      "Your Facebook data export in JSON format, sent to Google Drive",
+      "Google Drive for Desktop, signed in to that Google account"
+    ]
+  }
+}

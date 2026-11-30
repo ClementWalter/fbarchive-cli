@@ -2,7 +2,7 @@
 
 **Visibility: public.**
 
-**Extension: not shipped** as a Claude Desktop extension: it needs the user's own Facebook export imported from a terminal first.
+**Extension: shipped** as a Claude Desktop extension (`mcpb.json`): it finds the export in Google Drive for Desktop, so no terminal is needed.
 
 Fast, local search and a clean Facebook-like viewer for a Facebook **"Download your information"**
 export (JSON format). Everything stays on your machine.
@@ -51,7 +51,9 @@ uv run ~/Documents/claudine/scripts/link_clis.py   # links bin/fbarchive into ~/
 ## Use
 
 ```bash
-# A folder holding one or more facebook-* export folders (or one export root)
+# Finds the export in Google Drive for Desktop or ~/Downloads ($FBARCHIVE_EXPORT overrides)
+fbarchive import
+# Or a folder holding one or more facebook-* export folders (or one export root)
 fbarchive import ~/Drive/meta-2026-Sep-09-19-29-13
 
 fbarchive search "appart lyon" --with Marie --since 2019 --until 2020
@@ -59,6 +61,7 @@ fbarchive search "anniv" -k post --sort old
 fbarchive thread fb:mariedupont_1234 --around 48213
 fbarchive people marie
 fbarchive serve --open          # http://127.0.0.1:8765
+fbarchive open                  # same viewer, started in the background
 ```
 
 Every read command supports `--json`.
@@ -88,6 +91,26 @@ added later.
 
 - Semantic text search (local multilingual embeddings, sqlite-vec)
 - Semantic photo search (local CLIP/SigLIP) and OCR (Apple Vision)
+
+## Claude Desktop extension
+
+Facebook can send the export straight to Google Drive. Google Drive for Desktop
+mirrors it under `~/Library/CloudStorage/GoogleDrive-*/<My Drive>/meta-*`, and
+`fbarchive import` with no path reads every export it finds there and in
+`~/Downloads`. The extension's optional "Facebook export folder" setting
+(`FBARCHIVE_EXPORT`) points elsewhere. The CLI does not use the Drive API: its
+read scope needs a paid Google security review for a public app.
+
+`fbarchive open` starts the viewer detached and prints its URL, because an MCP
+client cannot keep `serve` running. A `vX.Y.Z` tag publishes
+`fbarchive-cli.mcpb` on the release (`.github/workflows/extension.yml`).
+
+## Privacy Policy
+
+See https://clementwalter.github.io/claude-extensions/privacy/. The tool reads
+the export folder and writes only its local index and thumbnails
+(`~/.local/share/fbarchive/`). It makes no network request; the viewer listens
+on 127.0.0.1 only.
 
 ## Develop
 
